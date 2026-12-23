@@ -1,0 +1,39 @@
+name: iOS environment
+
+on:
+  push:
+    branches: [ci/ios]
+
+permissions: {}
+
+concurrency:
+  group: ios-environment
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+
+    steps:
+      - name: Check macOS and Apple Silicon
+        run: |
+          sw_vers
+          arch=$(uname -m)
+          echo "Architecture: $arch"
+          test "$arch" = arm64
+
+      - name: Check Xcode and iOS Simulator SDK
+        run: |
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "iOS Simulator SDK: $sdk"
+          test "$sdk" = 27.0
+
+      - name: Boot iPhone 17 with iOS 27.0
+        run: |
+          udid=$(xcrun simctl create MyTurn "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices available
