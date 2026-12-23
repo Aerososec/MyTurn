@@ -1,3 +1,18 @@
 <resources>
     <string name="app_title">Мой ход</string>
+    <string name="attack_setup">Подготовка к бою</string>
+    <string name="level_and_weapon">%1$d-й уровень · %2$s</string>
+    <string name="dexterity_modifier">Модификатор Ловкости</string>
+    <string name="decrease_dexterity">Уменьшить модификатор Ловкости</string>
+    <string name="increase_dexterity">Увеличить модификатор Ловкости</string>
+    <string name="attack_roll">Попадание</string>
+    <string name="damage_roll">Урон</string>
+    <string name="explain_rolls">Откуда эти числа?</string>
+    <string name="hide_breakdown">Скрыть расчёт</string>
+    <string name="hit_bonus">Бонус попадания</string>
+    <string name="dexterity">Ловкость</string>
+    <string name="proficiency">Владение оружием</string>
+    <string name="weapon_dice">Кость оружия</string>
+    <string name="total">Итого</string>
+    <string name="proficiency_hint">Владение даёт бонус только к попаданию.</string>
 </resources>

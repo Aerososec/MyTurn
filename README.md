@@ -2,7 +2,11 @@
 
 Офлайн-помощник для игрока в D&D за обычным столом. Игрок бросает настоящие кубики, а приложение будет подсказывать, что прибавить к броску и откуда берутся числа.
 
-**Статус проекта** — подготовлена общая стартовая страница «Мой ход». Следующий шаг — карточка атаки плута с рапирой, расчётом попадания и урона. Игровые правила и тесты ещё в разработке.
+**Статус проекта** — работает предварительный расчёт атаки плута второго уровня с рапирой. Перед боем можно сверить модификатор Ловкости с листом персонажа и изменить его кнопками «−» и «+» от −5 до +5. При новом запуске открывается исходный пример.
+
+## Как проверить расчёт
+
+При Ловкости +3 и владении оружием +2 карточка показывает `d20 + 5` и `1d8 + 3`. Нажми «−» один раз. Получится `d20 + 4` и `1d8 + 2`. На узком экране открой «Откуда эти числа?». На широком разбор виден справа. Владение влияет только на попадание.
 
 ## Устройство проекта
 
@@ -15,6 +19,8 @@ Android и Desktop JVM используют общий интерфейс на C
 | [desktopApp](desktopApp/src/main) | Оконное приложение для JVM |
 | [webApp](webApp/src/webMain) | Дополнительные сборки JS и Wasm вне первой версии |
 
+Карточка использует MVVM и однонаправленный поток данных. [MyTurnApp](shared/src/commonMain/kotlin/app/myturn/companion/MyTurnApp.kt) передаёт экрану текущее состояние и обработчики кнопок. [AttackViewModel](shared/src/commonMain/kotlin/app/myturn/companion/presentation/attack/AttackViewModel.kt) обрабатывает нажатие, получает обе формулы из [AttackCalculator](shared/src/commonMain/kotlin/app/myturn/companion/domain/AttackCalculator.kt) и публикует обновлённый `AttackUiState` через `StateFlow`.
+
 ## Сборка и запуск
 
 Открой корень проекта в Android Studio. Для сборки нужны JDK 21 и Android SDK Platform 37.1. Укажи расположение SDK через Android Studio или переменную окружения `ANDROID_HOME`. Версии зависимостей находятся в [каталоге версий](gradle/libs.versions.toml). В проекте есть Gradle Wrapper.
@@ -25,6 +31,7 @@ Android и Desktop JVM используют общий интерфейс на C
 | --- | --- |
 | Собрать отладочный APK | `.\gradlew.bat :androidApp:assembleDebug` |
 | Запустить Desktop | `.\gradlew.bat :desktopApp:run` |
+| Запустить общие тесты на JVM и Android Host | `.\gradlew.bat :shared:jvmTest :shared:testAndroidHostTest` |
 | Проверить компиляцию Desktop без запуска окна | `.\gradlew.bat :desktopApp:classes` |
 | Проверить компиляцию Web | `.\gradlew.bat :webApp:compileKotlinJs :webApp:compileKotlinWasmJs` |
 
