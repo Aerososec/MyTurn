@@ -14,7 +14,7 @@ concurrency:
 jobs:
   check:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
 
@@ -57,3 +57,58 @@ jobs:
           udid=$(xcrun simctl create MyTurn "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0)
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl list devices available
+          # Kotlin/Native runs tests in standalone mode on this same simulator.
+          xcrun simctl shutdown "$udid"
+          echo "IOS_SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Run shared tests on iOS Simulator
+        id: ios_tests
+        run: ./gradlew :shared:iosSimulatorArm64Test --device "$IOS_SIMULATOR_UDID" --no-daemon --stacktrace
+
+      - name: Check iOS test results
+        if: ${{ !cancelled() && steps.ios_tests.outcome != 'skipped' }}
+        shell: python3 {0}
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path("shared/build/test-results/iosSimulatorArm64Test")
+          minimum = {"AttackCalculatorTest": 6, "AttackViewModelTest": 7}
+          passed = Counter()
+          failed = skipped = 0
+
+          for report in results.glob("TEST-*.xml"):
+              for case in ET.parse(report).iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped += 1
+                  elif case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                  else:
+                      passed[case.attrib["classname"].split(".")[-1]] += 1
+
+          totals = f"{sum(passed.values())} passed, {failed} failed, {skipped} skipped"
+          print(totals)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"### iOS Simulator — {totals}", file=summary)
+              for suite in minimum:
+                  print(f"- {suite} — {passed[suite]} passed", file=summary)
+
+          if not passed and not failed and not skipped:
+              raise SystemExit(f"No iOS test cases found in {results}")
+          if failed or skipped:
+              raise SystemExit("Some iOS tests failed or were skipped. See the test reports.")
+          for suite, count in minimum.items():
+              if passed[suite] < count:
+                  raise SystemExit(f"{suite} expected at least {count} passing tests, got {passed[suite]}")
+
+      - name: Upload iOS test reports
+        if: ${{ !cancelled() && steps.ios_tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator-test-reports
+          path: |
+            shared/build/test-results/iosSimulatorArm64Test/TEST-*.xml
+            shared/build/reports/tests/iosSimulatorArm64Test/
+          if-no-files-found: error
