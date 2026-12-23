@@ -21,22 +21,26 @@ class AttackViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(createUiState(sampleRogue))
     val uiState: StateFlow<AttackUiState> = _uiState.asStateFlow()
 
-    fun increaseModifier() = changeModifier(1)
-
-    fun decreaseModifier() = changeModifier(-1)
-
-    private fun changeModifier(delta: Int) {
+    fun onIntent(intent: AttackIntent) {
         _uiState.update { current ->
-            val character = current.character
-            val newModifier = character.abilityModifier + delta
-            if (newModifier !in modifierRange) return@update current
-
-            createUiState(character.copy(abilityModifier = newModifier))
+            reduce(current, intent)
         }
     }
 
+    private fun reduce(current: AttackUiState, intent: AttackIntent): AttackUiState {
+        val delta = when (intent) {
+            AttackIntent.DecreaseModifier -> -1
+            AttackIntent.IncreaseModifier -> 1
+        }
+
+        val character = current.character
+        val newModifier = character.abilityModifier + delta
+        if (newModifier !in modifierRange) return current
+
+        return createUiState(character.copy(abilityModifier = newModifier))
+    }
+
     private fun createUiState(character: Character): AttackUiState {
-        // Калькулятор привязан к конкретному экземпляру персонажа.
         val calculator = AttackCalculator(character)
         return AttackUiState(
             character = character,

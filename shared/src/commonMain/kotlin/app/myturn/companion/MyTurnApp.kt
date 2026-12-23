@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.myturn.companion.presentation.attack.AttackIntent
 import app.myturn.companion.presentation.attack.AttackScreen
 import app.myturn.companion.presentation.attack.AttackViewModel
 
@@ -34,8 +35,12 @@ fun MyTurnApp() {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             AttackScreen(
                 uiState = uiState,
-                onDecreaseModifier = attackViewModel::decreaseModifier,
-                onIncreaseModifier = attackViewModel::increaseModifier,
+                onDecreaseModifier = {
+                    attackViewModel.onIntent(AttackIntent.DecreaseModifier)
+                },
+                onIncreaseModifier = {
+                    attackViewModel.onIntent(AttackIntent.IncreaseModifier)
+                },
             )
         }
     }

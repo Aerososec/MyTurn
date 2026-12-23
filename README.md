@@ -19,7 +19,7 @@ Android и Desktop JVM используют общий интерфейс на C
 | [desktopApp](desktopApp/src/main) | Оконное приложение для JVM |
 | [webApp](webApp/src/webMain) | Дополнительные сборки JS и Wasm вне первой версии |
 
-Карточка использует MVVM и однонаправленный поток данных. [MyTurnApp](shared/src/commonMain/kotlin/app/myturn/companion/MyTurnApp.kt) передаёт экрану текущее состояние и обработчики кнопок. [AttackViewModel](shared/src/commonMain/kotlin/app/myturn/companion/presentation/attack/AttackViewModel.kt) обрабатывает нажатие, получает обе формулы из [AttackCalculator](shared/src/commonMain/kotlin/app/myturn/companion/domain/AttackCalculator.kt) и публикует обновлённый `AttackUiState` через `StateFlow`.
+Карточка использует MVI и однонаправленный поток данных. [MyTurnApp](shared/src/commonMain/kotlin/app/myturn/companion/MyTurnApp.kt) связывает кнопки «−» и «+» с действиями [AttackIntent](shared/src/commonMain/kotlin/app/myturn/companion/presentation/attack/AttackIntent.kt). В [AttackViewModel](shared/src/commonMain/kotlin/app/myturn/companion/presentation/attack/AttackViewModel.kt) метод `onIntent` передаёт текущее состояние и действие в чистую функцию `reduce`. Она проверяет границы модификатора и при изменении персонажа пересчитывает обе формулы через [AttackCalculator](shared/src/commonMain/kotlin/app/myturn/companion/domain/AttackCalculator.kt). Экран получает обновлённый `AttackUiState` через `StateFlow`.
 
 ## Сборка и запуск
 
