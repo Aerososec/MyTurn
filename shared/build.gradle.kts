@@ -10,8 +10,15 @@ plugins {
 
 kotlin {
     jvm()
-    iosArm64()
-    iosSimulatorArm64()
+    listOf(
+        iosArm64(),
+        iosSimulatorArm64()
+    ).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "MyTurnShared"
+            isStatic = true
+        }
+    }
     js {
         browser()
         binaries.executable()

@@ -112,3 +112,30 @@ jobs:
             shared/build/test-results/iosSimulatorArm64Test/TEST-*.xml
             shared/build/reports/tests/iosSimulatorArm64Test/
           if-no-files-found: error
+
+      - name: Build MyTurnShared.framework for iOS Simulator
+        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --no-daemon --stacktrace
+
+      - name: Verify and package MyTurnShared.framework
+        working-directory: shared/build/bin/iosSimulatorArm64/debugFramework
+        shell: bash
+        run: |
+          framework=MyTurnShared.framework
+          for file in MyTurnShared Headers/MyTurnShared.h Modules/module.modulemap Info.plist; do
+            if [[ ! -f "$framework/$file" || ! -s "$framework/$file" ]]; then
+              echo "::error::Missing or empty file: $framework/$file"
+              exit 1
+            fi
+          done
+
+          xcrun ar -t "$framework/MyTurnShared" > /dev/null
+          xcrun lipo -archs "$framework/MyTurnShared" | grep -w arm64
+          ditto -c -k --keepParent "$framework" "$RUNNER_TEMP/MyTurnShared-iosSimulatorArm64-debug.zip"
+
+      - name: Upload simulator framework
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/MyTurnShared-iosSimulatorArm64-debug.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
