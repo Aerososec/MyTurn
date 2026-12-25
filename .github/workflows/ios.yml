@@ -166,3 +166,49 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+      - name: Build iOS app for Simulator
+        run: |
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            build
+
+      - name: Verify iOS app bundle
+        shell: python3 {0}
+        run: |
+          import os
+          import plistlib
+          from pathlib import Path
+
+          products = Path(os.environ["RUNNER_TEMP"]) / "DerivedData/Build/Products"
+          app = products / "Debug-iphonesimulator/iosApp.app"
+          if not app.is_dir():
+              raise SystemExit(f"Missing simulator app: {app}")
+
+          plist = app / "Info.plist"
+          if not plist.is_file():
+              raise SystemExit(f"Missing Info.plist: {plist}")
+          info = plistlib.loads(plist.read_bytes())
+          bundle_id = info.get("CFBundleIdentifier")
+          if bundle_id != "app.myturn.companion":
+              raise SystemExit(f"Unexpected bundle identifier: {bundle_id}")
+          if info.get("CADisableMinimumFrameDurationOnPhone") is not True:
+              raise SystemExit("Compose requires CADisableMinimumFrameDurationOnPhone = true")
+
+          name = info.get("CFBundleExecutable")
+          if not name or Path(name).name != name:
+              raise SystemExit("Missing or invalid CFBundleExecutable in Info.plist")
+          executable = app / name
+          if not executable.is_file() or executable.stat().st_size == 0:
+              raise SystemExit(f"Missing or empty app binary: {executable}")
+          if not os.access(executable, os.X_OK):
+              raise SystemExit(f"App binary is not executable: {executable}")
+
+          result = f"Built and verified {app.name} ({bundle_id}) for iOS Simulator in Debug"
+          print(result)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"### {result}", file=summary)
