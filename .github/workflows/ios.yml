@@ -38,6 +38,33 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up XcodeGen
+        run: |
+          if ! command -v xcodegen > /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Check Xcode project
+        working-directory: iosApp
+        run: |
+          project_json="$RUNNER_TEMP/ios-project.json"
+          xcodebuild -list -project iosApp.xcodeproj -json > "$project_json"
+          jq '.project | {targets, schemes}' "$project_json"
+
+          if ! jq -e '.project.targets | index("iosApp") != null' "$project_json" > /dev/null; then
+            echo "::error::Missing target 'iosApp' in iosApp.xcodeproj"
+            exit 1
+          fi
+          if ! jq -e '.project.schemes | index("iosApp") != null' "$project_json" > /dev/null; then
+            echo "::error::Missing scheme 'iosApp' in iosApp.xcodeproj"
+            exit 1
+          fi
+
       - name: Set up Azul Zulu JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
