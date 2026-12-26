@@ -1,14 +1,16 @@
 name: iOS environment
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [ci/ios]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-environment
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
