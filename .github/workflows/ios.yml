@@ -1,0 +1,259 @@
+name: iOS environment
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+
+    steps:
+      - name: Check macOS and Apple Silicon
+        run: |
+          sw_vers
+          arch=$(uname -m)
+          echo "Architecture: $arch"
+          test "$arch" = arm64
+
+      - name: Check Xcode and iOS Simulator SDK
+        run: |
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          echo "iOS Simulator SDK: $sdk"
+          test "$sdk" = 27.0
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up XcodeGen
+        run: |
+          if ! command -v xcodegen > /dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Check Xcode project
+        working-directory: iosApp
+        run: |
+          project_json="$RUNNER_TEMP/ios-project.json"
+          xcodebuild -list -project iosApp.xcodeproj -json > "$project_json"
+          jq '.project | {targets, schemes}' "$project_json"
+
+          if ! jq -e '.project.targets | index("iosApp") != null' "$project_json" > /dev/null; then
+            echo "::error::Missing target 'iosApp' in iosApp.xcodeproj"
+            exit 1
+          fi
+          if ! jq -e '.project.schemes | index("iosApp") != null' "$project_json" > /dev/null; then
+            echo "::error::Missing scheme 'iosApp' in iosApp.xcodeproj"
+            exit 1
+          fi
+
+      - name: Set up Azul Zulu JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - name: Check Java and Gradle versions
+        run: |
+          java -version
+          ./gradlew --version
+
+      - name: List shared Gradle tasks
+        run: ./gradlew :shared:tasks --all --no-daemon
+
+      - name: Boot iPhone 17 with iOS 27.0
+        run: |
+          udid=$(xcrun simctl create MyTurn "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices available
+          # Kotlin/Native runs tests in standalone mode on this same simulator.
+          xcrun simctl shutdown "$udid"
+          echo "IOS_SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Run shared tests on iOS Simulator
+        id: ios_tests
+        run: ./gradlew :shared:iosSimulatorArm64Test --device "$IOS_SIMULATOR_UDID" --no-daemon --stacktrace
+
+      - name: Check iOS test results
+        if: ${{ !cancelled() && steps.ios_tests.outcome != 'skipped' }}
+        shell: python3 {0}
+        run: |
+          import os
+          import xml.etree.ElementTree as ET
+          from collections import Counter
+          from pathlib import Path
+
+          results = Path("shared/build/test-results/iosSimulatorArm64Test")
+          minimum = {"AttackCalculatorTest": 6, "AttackViewModelTest": 7}
+          passed = Counter()
+          failed = skipped = 0
+
+          for report in results.glob("TEST-*.xml"):
+              for case in ET.parse(report).iter("testcase"):
+                  if case.find("skipped") is not None:
+                      skipped += 1
+                  elif case.find("failure") is not None or case.find("error") is not None:
+                      failed += 1
+                  else:
+                      passed[case.attrib["classname"].split(".")[-1]] += 1
+
+          totals = f"{sum(passed.values())} passed, {failed} failed, {skipped} skipped"
+          print(totals)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"### iOS Simulator — {totals}", file=summary)
+              for suite in minimum:
+                  print(f"- {suite} — {passed[suite]} passed", file=summary)
+
+          if not passed and not failed and not skipped:
+              raise SystemExit(f"No iOS test cases found in {results}")
+          if failed or skipped:
+              raise SystemExit("Some iOS tests failed or were skipped. See the test reports.")
+          for suite, count in minimum.items():
+              if passed[suite] < count:
+                  raise SystemExit(f"{suite} expected at least {count} passing tests, got {passed[suite]}")
+
+      - name: Upload iOS test reports
+        if: ${{ !cancelled() && steps.ios_tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator-test-reports
+          path: |
+            shared/build/test-results/iosSimulatorArm64Test/TEST-*.xml
+            shared/build/reports/tests/iosSimulatorArm64Test/
+          if-no-files-found: error
+
+      - name: Build MyTurnShared.framework for iOS Simulator
+        run: ./gradlew :shared:linkDebugFrameworkIosSimulatorArm64 --no-daemon --stacktrace
+
+      - name: Verify and package MyTurnShared.framework
+        working-directory: shared/build/bin/iosSimulatorArm64/debugFramework
+        shell: bash
+        run: |
+          framework=MyTurnShared.framework
+          for file in MyTurnShared Headers/MyTurnShared.h Modules/module.modulemap Info.plist; do
+            if [[ ! -f "$framework/$file" || ! -s "$framework/$file" ]]; then
+              echo "::error::Missing or empty file: $framework/$file"
+              exit 1
+            fi
+          done
+
+          xcrun ar -t "$framework/MyTurnShared" > /dev/null
+          xcrun lipo -archs "$framework/MyTurnShared" | grep -w arm64
+          ditto -c -k --keepParent "$framework" "$RUNNER_TEMP/MyTurnShared-iosSimulatorArm64-debug.zip"
+
+      - name: Upload simulator framework
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/MyTurnShared-iosSimulatorArm64-debug.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build iOS app for Simulator
+        run: |
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            build
+
+      - name: Verify iOS app bundle
+        shell: python3 {0}
+        run: |
+          import os
+          import plistlib
+          from pathlib import Path
+
+          products = Path(os.environ["RUNNER_TEMP"]) / "DerivedData/Build/Products"
+          app = products / "Debug-iphonesimulator/iosApp.app"
+          if not app.is_dir():
+              raise SystemExit(f"Missing simulator app: {app}")
+
+          plist = app / "Info.plist"
+          if not plist.is_file():
+              raise SystemExit(f"Missing Info.plist: {plist}")
+          info = plistlib.loads(plist.read_bytes())
+          bundle_id = info.get("CFBundleIdentifier")
+          if bundle_id != "app.myturn.companion":
+              raise SystemExit(f"Unexpected bundle identifier: {bundle_id}")
+          if info.get("CADisableMinimumFrameDurationOnPhone") is not True:
+              raise SystemExit("Compose requires CADisableMinimumFrameDurationOnPhone = true")
+
+          name = info.get("CFBundleExecutable")
+          if not name or Path(name).name != name:
+              raise SystemExit("Missing or invalid CFBundleExecutable in Info.plist")
+          executable = app / name
+          if not executable.is_file() or executable.stat().st_size == 0:
+              raise SystemExit(f"Missing or empty app binary: {executable}")
+          if not os.access(executable, os.X_OK):
+              raise SystemExit(f"App binary is not executable: {executable}")
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"IOS_APP_PATH={app}", file=env)
+              print(f"IOS_BUNDLE_ID={bundle_id}", file=env)
+
+          result = f"Built and verified {app.name} ({bundle_id}) for iOS Simulator in Debug"
+          print(result)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f"### {result}", file=summary)
+
+      - name: Install iOS app on Simulator
+        timeout-minutes: 5
+        run: |
+          xcrun simctl bootstatus "$IOS_SIMULATOR_UDID" -b
+          xcrun simctl install "$IOS_SIMULATOR_UDID" "$IOS_APP_PATH"
+
+      - name: Launch iOS app and capture screenshot
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          launch=$(xcrun simctl launch "$IOS_SIMULATOR_UDID" "$IOS_BUNDLE_ID")
+          echo "$launch"
+          pid="${launch##*: }"
+          if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Could not read the app process ID from simctl launch"
+            exit 1
+          fi
+
+          # Give Compose time to draw its first screen before capturing it.
+          sleep 5
+          screenshot="$RUNNER_TEMP/MyTurn-iPhone17.png"
+          xcrun simctl io "$IOS_SIMULATOR_UDID" screenshot --type=png "$screenshot"
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error::The app exited before the screenshot was ready"
+            exit 1
+          fi
+          if [[ ! -s "$screenshot" || "$(file -b --mime-type "$screenshot")" != image/png ]]; then
+            echo "::error::Simulator did not produce a PNG screenshot"
+            exit 1
+          fi
+
+      - name: Upload iOS screenshot
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/MyTurn-iPhone17.png
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
